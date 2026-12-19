@@ -1,0 +1,1138 @@
+--- a/Desktop_Gremlin/App.xaml.cs
++++ b/Desktop_Gremlin/App.xaml.cs
+@@ -12,37 +12,42 @@
+ {
+     public partial class App : Application
+     {
+-        //public App()
+-        //{
+-        //    this.DispatcherUnhandledException += App_DispatcherUnhandledException;
+-        //    AppDomain.CurrentDomain.UnhandledException += CurrentDomain_UnhandledException;
+-        //    TaskScheduler.UnobservedTaskException += TaskScheduler_UnobservedTaskException;
+-        //}
++        public App()
++        {
++            this.Exit += App_Exit;
++            this.DispatcherUnhandledException += App_DispatcherUnhandledException;
++            AppDomain.CurrentDomain.UnhandledException += CurrentDomain_UnhandledException;
++            TaskScheduler.UnobservedTaskException += TaskScheduler_UnobservedTaskException;
++        }
+ 
+-        //private void LogCrash(string title, Exception ex)
+-        //{
+-        //    try
+-        //    {
+-        //        string log = $"[{DateTime.Now:yyyy-MM-dd HH:mm:ss}] {title}\n{ex}\n\n";
+-        //        File.AppendAllText("crash_log.txt", log);
+-        //    }
+-        //    catch
+-        //    {
+-        //    }
+-        //}
+-        //private void App_DispatcherUnhandledException(object sender, DispatcherUnhandledExceptionEventArgs e)
+-        //{
+-        //    LogCrash("UI Thread Crash", e.Exception);
+-        //    e.Handled = true;
+-        //}
+-        //private void CurrentDomain_UnhandledException(object sender, UnhandledExceptionEventArgs e)
+-        //{
+-        //    LogCrash("Fatal Crash", e.ExceptionObject as Exception);
+-        //}
+-        //private void TaskScheduler_UnobservedTaskException(object sender, UnobservedTaskExceptionEventArgs e)
+-        //{
+-        //    LogCrash("Async Task Crash", e.Exception);
+-        //    e.SetObserved();
+-        //}
++        private void App_Exit(object sender, ExitEventArgs e)
++        {
++            try { DesktopGremlin.TtsLauncher.Stop(); } catch { }
++        }
++        private void LogCrash(string title, Exception ex)
++        {
++            try
++            {
++                string log = $"[{DateTime.Now:yyyy-MM-dd HH:mm:ss}] {title}\n{ex}\n\n";
++                File.AppendAllText("crash_log.txt", log);
++            }
++            catch
++            {
++            }
++        }
++        private void App_DispatcherUnhandledException(object sender, DispatcherUnhandledExceptionEventArgs e)
++        {
++            LogCrash("UI Thread Crash", e.Exception);
++            e.Handled = true;
++        }
++        private void CurrentDomain_UnhandledException(object sender, UnhandledExceptionEventArgs e)
++        {
++            LogCrash("Fatal Crash", e.ExceptionObject as Exception);
++        }
++        private void TaskScheduler_UnobservedTaskException(object sender, UnobservedTaskExceptionEventArgs e)
++        {
++            LogCrash("Async Task Crash", e.Exception);
++            e.SetObserved();
++        }
+     }
+ }
+--- a/Desktop_Gremlin/config.txt
++++ b/Desktop_Gremlin/config.txt
+@@ -40,6 +40,3 @@
+ CURRENT_ACCELERATION = 0.3
+ FOLLOW_ACCELERATION = 0.2
+ MAX_ACCELERATION = 200
+-COMPANION_CHAR = Durandal
+-COMPANION_SCALE = 0.5
+-COMPANION_FOLLOW = -100
+\ No newline at end of file
+--- a/Desktop_Gremlin/ConfigManagers/ConfigManager.cs
++++ b/Desktop_Gremlin/ConfigManagers/ConfigManager.cs
+@@ -25,10 +25,15 @@
+         };
+         var settingsMap = new Dictionary<string, Action<string>>(StringComparer.OrdinalIgnoreCase)
+         {
++            ["CLICK_SOUNDS_ENABLED"] = val => { if (bool.TryParse(val, out bool v)) Settings.ClickSoundsEnabled = v; },
++            ["ACTION_SOUNDS_ENABLED"] = val => { if (bool.TryParse(val, out bool v)) Settings.ActionSoundsEnabled = v; },
++            ["TTS_ENABLED"] = val => { if (bool.TryParse(val, out bool v)) Settings.TtsEnabled = v; },
++            ["TTS_PYTHON"] = val => Settings.TtsPython = val.Trim().Trim('"'),
++            ["TTS_SCRIPT"] = val => Settings.TtsScript = val.Trim().Trim('"'),
++            ["TTS_IDLE"] = val => { if (int.TryParse(val, out int v)) Settings.TtsIdle = v; },
+             ["LANGUAGE_DIFF"] = val => { if (bool.TryParse(val, out bool v)) Settings.LanguageDiff = v; },
+             ["START_CHAR"] = val => Settings.StartingChar = val,
+             ["FOOD_SPAWN"] = val => Settings.FoodSpawn = val,
+-            ["COMPANION_CHAR"] = val => QuirkSettings.CompanionChar = val,
+             ["SPRITE_FRAMERATE"] = val => { if (int.TryParse(val, out int v)) Settings.FrameRate = v; },
+             ["FOLLOW_RADIUS"] = val => { if (TryParseDoubleInvariant(val, out double v)) Settings.FollowRadius = v; },
+             ["MAX_INTERVAL"] = val => { if (int.TryParse(val, out int v)) Settings.RandomMaxInterval = v; },
+@@ -48,7 +53,6 @@
+             ["CURRENT_ACCELERATION"] = val => { if (TryParseDoubleInvariant(val, out double v)) QuirkSettings.ItemAcceleration = v; },
+             ["ITEM_WIDTH"] = val => { if (int.TryParse(val, out int v)) Settings.ItemWidth = v; },
+             ["ITEM_HEIGHT"] = val => { if (int.TryParse(val, out int v)) Settings.ItemHeight = v; },
+-            ["COMPANIONS_SCALE"] = val => { if (TryParseDoubleInvariant(val, out double v)) Settings.CompanionScale = v; },
+             ["ENABLE_MIN_RESIZE"] = val => { if (bool.TryParse(val, out bool v)) Settings.EnableMinSize = v; },
+             ["FORCE_CENTER"] = val => { if (bool.TryParse(val, out bool v)) Settings.ForceCenter = v; },
+             ["ENABLE_MANUAL_RESIZE"] = val => { if (bool.TryParse(val, out bool v)) Settings.ManualReize = v; },
+@@ -66,9 +70,6 @@
+             ["STRAIGHT_MOVE"] = val => { if (bool.TryParse(val, out bool v)) Settings.StraightLine = v; },
+             ["CLICK_THROUGH"] = val => { if (bool.TryParse(val, out bool v)) Settings.ClickThrough = v; },
+             ["SPAWN_DISTANCE"] = val => { if (int.TryParse(val, out int v)) Settings.SpawnDistance = v; },
+-            ["COMPANION_CHAR"] = val => QuirkSettings.CompanionChar = val,
+-            ["COMPANION_SCALE"] = val => { if (TryParseDoubleInvariant(val, out double v)) QuirkSettings.CompanionScale = v; },
+-            ["COMPANION_FOLLOW"] = val => { if (int.TryParse(val, out int v)) QuirkSettings.CompanionFollow = v; },
+             ["STRAIGHT_LINE"] = val => { if (bool.TryParse(val, out bool v)) Settings.StraightLine = v; },
+         };
+         foreach (var line in File.ReadAllLines(path))
+@@ -267,42 +268,25 @@
+                 _trayIcon.Icon = SystemIcons.Application;
+             }
+ 
++            UpdateTrayTitle();
+             _trayIcon.Visible = true;
+-            _trayIcon.Text = "Gremlin";
+-
+-            var menu = new ContextMenuStrip();
+-            menu.Items.Add("Stylish Close", null, (s, e) => CloseApp());
+-            menu.Items.Add("Force Close", null, (s, e) => ForceClose());
+-            menu.Items.Add("Restart", null, (s, e) => RestartApp());
+-            menu.Items.Add(new ToolStripSeparator());
+-
+-            var disableHotspotsItem = menu.Items.Add("Disable Hotspots");
+-            var showHotspotsItem = menu.Items.Add("Show Hotspots");
+-            var enableGravity = menu.Items.Add("Toggle Gravity");
+-            var enableClickThrough = menu.Items.Add("Toggle Click Through");
+-            var disableItem = disableHotspotsItem as ToolStripMenuItem;
+-            var showItem = showHotspotsItem as ToolStripMenuItem;
+-            var gravity = enableGravity as ToolStripMenuItem; 
+-            disableItem.Click += (s, e) =>
+-            {
+-                disableItem.Checked = !disableItem.Checked;
+-                _gremlin.HotSpot();
++            _trayIcon.MouseClick += (sender,e) => _gremlin.Dispatcher.BeginInvoke(new Action(()=>ShowMenu()));
++            PetMenu.LanguageChanged += UpdateTrayTitle;
++            _gremlin.Closed += delegate {
++                PetMenu.LanguageChanged -= UpdateTrayTitle;
++                _trayIcon.Dispose();
+             };
+-
+-            showItem.Click += (s, e) =>
+-            {
+-                showItem.Checked = !showItem.Checked;
+-                _gremlin.ShowHotSpot();
+-            };
+-            enableClickThrough.Click += (s, e) =>
+-            {
+-                _gremlin.ToggleClickThrough();
+-            };
+-            gravity.Click += (s, e) =>
+-            {
+-                _gremlin.ToggleGravity();  
+-            };
+-            _trayIcon.ContextMenuStrip = menu;
++        }
++
++        private void UpdateTrayTitle()
++        {
++            var title = PetMenu.T("赛马娘桌宠 · ","Uma Pet · ") + CharacterMenu.Name(Settings.StartingChar);
++            _trayIcon.Text = title.Substring(0,Math.Min(63,title.Length));
++        }
++
++        public void ShowMenu()
++        {
++            PetMenu.ShowFor(_gremlin, RestartApp, CloseApp);
+         }
+ 
+         public void CloseApp()
+@@ -317,7 +301,8 @@
+         private void RestartApp()
+         {
+             string exePath = Process.GetCurrentProcess().MainModule.FileName;
+-            Process.Start(exePath);
++            TtsLauncher.Stop();
++            Process.Start(new ProcessStartInfo(exePath) { WorkingDirectory = AppDomain.CurrentDomain.BaseDirectory });
+             System.Windows.Application.Current.Shutdown();
+         }
+     }
+--- a/Desktop_Gremlin/Desktop_Gremlin.csproj
++++ b/Desktop_Gremlin/Desktop_Gremlin.csproj
+@@ -46,6 +46,15 @@
+   </PropertyGroup>
+   <ItemGroup>
+     <Reference Include="Microsoft.VisualBasic" />
++    <Reference Include="System.Web.Extensions" />
++    <Compile Include="CharacterGlossary.cs" />
++    <Compile Include="CharacterMenu.cs" />
++    <Compile Include="ChatWindow.xaml.cs" />
++    <Compile Include="ModelPreferences.cs" />
++    <Compile Include="ModelSettingsWindow.cs" />
++    <Compile Include="OllamaClient.cs" />
++    <Compile Include="TtsLauncher.cs" />
++    <Page Include="ChatWindow.xaml"><Generator>MSBuild:Compile</Generator></Page>
+     <Reference Include="System" />
+     <Reference Include="System.Data" />
+     <Reference Include="System.Drawing" />
+@@ -72,12 +81,6 @@
+     <Compile Include="Frames\AnimationStates.cs" />
+     <Compile Include="ConfigManagers\ConfigManager.cs" />
+     <Compile Include="Frames\CurrentFrames.cs" />
+-    <Compile Include="Quirks\Companion\Companion.xaml.cs">
+-      <DependentUpon>Companion.xaml</DependentUpon>
+-    </Compile>
+-    <Compile Include="Quirks\Companion\CompanionAnimationController.cs" />
+-    <Compile Include="Quirks\Companion\CompanionFollowController.cs" />
+-    <Compile Include="Quirks\Companion\SpriteManagerCompanion.cs" />
+     <Compile Include="Quirks\FoodFollower.cs" />
+     <Compile Include="Frames\FrameCounts.cs" />
+     <Compile Include="MainWindowController\HotspotController.cs" />
+@@ -98,10 +101,6 @@
+       <DependentUpon>Target.xaml</DependentUpon>
+     </Compile>
+     <Page Include="MainWindow.xaml">
+-      <SubType>Designer</SubType>
+-      <Generator>MSBuild:Compile</Generator>
+-    </Page>
+-    <Page Include="Quirks\Companion\Companion.xaml">
+       <SubType>Designer</SubType>
+       <Generator>MSBuild:Compile</Generator>
+     </Page>
+@@ -150,42 +149,6 @@
+     <Content Include="readme.txt">
+       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+     </Content>
+-    <Content Include="Sounds\Cafe\emote1.wav">
+-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+-    </Content>
+-    <Content Include="Sounds\Cafe\emote3.wav">
+-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+-    </Content>
+-    <Content Include="Sounds\Cafe\intro.wav">
+-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+-    </Content>
+-    <Content Include="Sounds\Cafe\run.wav">
+-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+-    </Content>
+-    <Content Include="Sounds\Cafe\grab.wav">
+-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+-    </Content>
+-    <Content Include="Sounds\Cafe\emote2.wav">
+-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+-    </Content>
+-    <Content Include="Sounds\Cafe\mambo.wav">
+-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+-    </Content>
+-    <Content Include="Sounds\Cafe\emote4.wav">
+-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+-    </Content>
+-    <Content Include="Sounds\Cafe\sleep.wav">
+-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+-    </Content>
+-    <Content Include="Sounds\Cafe\hover.wav">
+-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+-    </Content>
+-    <Content Include="Sounds\Cafe\food.wav">
+-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+-    </Content>
+-    <Content Include="Sounds\Cafe\eat.wav">
+-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+-    </Content>
+     <Content Include="Sounds\Doto\emote1.wav" />
+     <Content Include="Sounds\Doto\emote2.wav" />
+     <Content Include="Sounds\Doto\emote3.wav" />
+@@ -197,346 +160,7 @@
+     <Content Include="Sounds\Doto\run.wav" />
+     <Content Include="Sounds\Doto\sleep.wav" />
+     <Content Include="Sounds\Doto\wake.wav" />
+-    <Content Include="SpriteSheet\Companions\Dream\Actions\grab.png">
+-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+-    </Content>
+-    <Content Include="SpriteSheet\Companions\Dream\Actions\idle.png">
+-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+-    </Content>
+-    <Content Include="SpriteSheet\Companions\Dream\Actions\intro.png">
+-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+-    </Content>
+-    <Content Include="SpriteSheet\Companions\Dream\Actions\runIdle.png">
+-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+-    </Content>
+-    <Content Include="SpriteSheet\Companions\Dream\config.txt">
+-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+-    </Content>
+-    <Content Include="SpriteSheet\Companions\Dream\Run\downLeft.png">
+-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+-    </Content>
+-    <Content Include="SpriteSheet\Companions\Dream\Run\downRight.png">
+-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+-    </Content>
+-    <Content Include="SpriteSheet\Companions\Dream\Run\runDown.png">
+-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+-    </Content>
+-    <Content Include="SpriteSheet\Companions\Dream\Run\runLeft.png">
+-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+-    </Content>
+-    <Content Include="SpriteSheet\Companions\Dream\Run\runRight.png">
+-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+-    </Content>
+-    <Content Include="SpriteSheet\Companions\Dream\Run\runUp.png">
+-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+-    </Content>
+-    <Content Include="SpriteSheet\Companions\Dream\Run\upLeft.png">
+-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+-    </Content>
+-    <Content Include="SpriteSheet\Companions\Dream\Run\upRight.png">
+-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+-    </Content>
+-    <Content Include="SpriteSheet\Companions\Durandal\Actions\grab.png">
+-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+-    </Content>
+-    <Content Include="SpriteSheet\Companions\Durandal\Actions\idle.png">
+-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+-    </Content>
+-    <Content Include="SpriteSheet\Companions\Durandal\Actions\intro.png">
+-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+-    </Content>
+-    <Content Include="SpriteSheet\Companions\Durandal\config.txt">
+-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+-    </Content>
+-    <Content Include="SpriteSheet\Companions\Durandal\Run\downLeft.png">
+-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+-    </Content>
+-    <Content Include="SpriteSheet\Companions\Durandal\Run\downRight.png">
+-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+-    </Content>
+-    <Content Include="SpriteSheet\Companions\Durandal\Run\runDown.png">
+-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+-    </Content>
+-    <Content Include="SpriteSheet\Companions\Durandal\Run\runLeft.png">
+-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+-    </Content>
+-    <Content Include="SpriteSheet\Companions\Durandal\Run\runRight.png">
+-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+-    </Content>
+-    <Content Include="SpriteSheet\Companions\Durandal\Run\runUp.png">
+-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+-    </Content>
+-    <Content Include="SpriteSheet\Companions\Durandal\Run\upLeft.png">
+-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+-    </Content>
+-    <Content Include="SpriteSheet\Companions\Durandal\Run\upRight.png">
+-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+-    </Content>
+-    <Content Include="SpriteSheet\Companions\Ov\GoldShi\Run\downLeft.png">
+-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+-    </Content>
+-    <Content Include="SpriteSheet\Companions\Ov\GoldShi\Run\downRight.png">
+-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+-    </Content>
+-    <Content Include="SpriteSheet\Companions\Ov\GoldShi\Run\runDown.png">
+-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+-    </Content>
+-    <Content Include="SpriteSheet\Companions\Ov\GoldShi\Run\runLeft.png">
+-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+-    </Content>
+-    <Content Include="SpriteSheet\Companions\Ov\GoldShi\Run\runRight.png">
+-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+-    </Content>
+-    <Content Include="SpriteSheet\Companions\Ov\GoldShi\Run\runUp.png">
+-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+-    </Content>
+-    <Content Include="SpriteSheet\Companions\Ov\GoldShi\Run\upLeft.png">
+-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+-    </Content>
+-    <Content Include="SpriteSheet\Companions\Ov\GoldShi\Run\upRight.png">
+-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+-    </Content>
+-    <Content Include="SpriteSheet\Companions\Ov\GoldShi\Actions\click.png">
+-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+-    </Content>
+-    <Content Include="SpriteSheet\Companions\Ov\GoldShi\Actions\grab.png">
+-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+-    </Content>
+-    <Content Include="SpriteSheet\Companions\Ov\GoldShi\Actions\hover.png">
+-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+-    </Content>
+-    <Content Include="SpriteSheet\Companions\Ov\GoldShi\Actions\idle.png">
+-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+-    </Content>
+-    <Content Include="SpriteSheet\Companions\Ov\GoldShi\Actions\intro.png">
+-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+-    </Content>
+-    <Content Include="SpriteSheet\Companions\Ov\GoldShi\Actions\outro.png">
+-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+-    </Content>
+-    <Content Include="SpriteSheet\Companions\Ov\GoldShi\Actions\runIdle.png">
+-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+-    </Content>
+-    <Content Include="SpriteSheet\Companions\Ov\GoldShi\Actions\sleep.png">
+-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+-    </Content>
+-    <Content Include="SpriteSheet\Companions\Ov\GoldShi\config.txt">
+-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+-    </Content>
+-    <Content Include="SpriteSheet\Companions\Ov\Actions\grab.png">
+-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+-    </Content>
+-    <Content Include="SpriteSheet\Companions\Ov\Actions\idle.png">
+-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+-    </Content>
+-    <Content Include="SpriteSheet\Companions\Ov\Actions\intro.png">
+-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+-    </Content>
+-    <Content Include="SpriteSheet\Companions\Ov\config.txt">
+-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+-    </Content>
+-    <Content Include="SpriteSheet\Companions\Ov\Run\downLeft.png">
+-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+-    </Content>
+-    <Content Include="SpriteSheet\Companions\Ov\Run\downRight.png">
+-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+-    </Content>
+-    <Content Include="SpriteSheet\Companions\Ov\Run\runDown.png">
+-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+-    </Content>
+-    <Content Include="SpriteSheet\Companions\Ov\Run\runLeft.png">
+-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+-    </Content>
+-    <Content Include="SpriteSheet\Companions\Ov\Run\runRight.png">
+-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+-    </Content>
+-    <Content Include="SpriteSheet\Companions\Ov\Run\runUp.png">
+-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+-    </Content>
+-    <Content Include="SpriteSheet\Companions\Ov\Run\upLeft.png">
+-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+-    </Content>
+-    <Content Include="SpriteSheet\Companions\Ov\Run\upRight.png">
+-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+-    </Content>
+-    <Content Include="SpriteSheet\Gremlins\Cafe\Actions\click.png">
+-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+-    </Content>
+-    <Content Include="SpriteSheet\Gremlins\Cafe\Actions\runIdle.png">
+-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+-    </Content>
+-    <Content Include="SpriteSheet\Gremlins\Cafe\Actions\intro.png">
+-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+-    </Content>
+-    <Content Include="SpriteSheet\Gremlins\Cafe\Actions\sleep.png">
+-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+-    </Content>
+-    <Content Include="SpriteSheet\Gremlins\Cafe\Actions\idle.png">
+-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+-    </Content>
+-    <Content Include="SpriteSheet\Gremlins\Cafe\Actions\hover.png">
+-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+-    </Content>
+-    <Content Include="SpriteSheet\Gremlins\Cafe\Actions\outro.png">
+-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+-    </Content>
+-    <Content Include="Sounds\Cafe\outro.wav">
+-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+-    </Content>
+-    <Content Include="SpriteSheet\Gremlins\Cafe\Emotes\emote2.png">
+-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+-    </Content>
+-    <Content Include="SpriteSheet\Gremlins\Cafe\Emotes\emote3.png">
+-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+-    </Content>
+-    <Content Include="SpriteSheet\Gremlins\Cafe\Emotes\emote4.png">
+-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+-    </Content>
+-    <Content Include="SpriteSheet\Gremlins\Cafe\Run\downLeft.png">
+-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+-    </Content>
+-    <Content Include="SpriteSheet\Gremlins\Cafe\Run\downRight.png">
+-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+-    </Content>
+-    <Content Include="SpriteSheet\Gremlins\Cafe\Actions\grab.png">
+-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+-    </Content>
+-    <Content Include="SpriteSheet\Gremlins\Cafe\Emotes\emote1.png">
+-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+-    </Content>
+-    <Content Include="SpriteSheet\Gremlins\Cafe\config.txt">
+-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+-    </Content>
+-    <Content Include="SpriteSheet\Gremlins\Cafe\Run\upLeft.png">
+-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+-    </Content>
+-    <Content Include="SpriteSheet\Gremlins\Cafe\Run\upRight.png">
+-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+-    </Content>
+-    <Content Include="SpriteSheet\Gremlins\Cafe\Run\runDown.png">
+-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+-    </Content>
+-    <Content Include="SpriteSheet\Gremlins\Cafe\Run\runUp.png">
+-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+-    </Content>
+-    <Content Include="SpriteSheet\Gremlins\Cafe\Run\runLeft.png">
+-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+-    </Content>
+-    <Content Include="SpriteSheet\Gremlins\Cafe\Run\runRight.png">
+-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+-    </Content>
+-    <Content Include="SpriteSheet\Gremlins\Cafe\Walk\walkDown.png">
+-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+-    </Content>
+-    <Content Include="SpriteSheet\Gremlins\Cafe\Walk\walkLeft.png">
+-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+-    </Content>
+-    <Content Include="SpriteSheet\Gremlins\Cafe\Walk\walkRight.png">
+-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+-    </Content>
+-    <Content Include="SpriteSheet\Gremlins\Cafe\Walk\walkUp.png">
+-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+-    </Content>
+-    <Content Include="SpriteSheet\Gremlins\Doto\Actions\click.png">
+-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+-    </Content>
+-    <Content Include="SpriteSheet\Gremlins\Doto\Actions\grab.png">
+-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+-    </Content>
+-    <Content Include="SpriteSheet\Gremlins\Doto\Actions\hover.png">
+-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+-    </Content>
+-    <Content Include="SpriteSheet\Gremlins\Doto\Actions\idle.png">
+-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+-    </Content>
+-    <Content Include="SpriteSheet\Gremlins\Doto\Actions\intro.png">
+-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+-    </Content>
+-    <Content Include="SpriteSheet\Gremlins\Doto\Actions\outro.png">
+-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+-    </Content>
+-    <Content Include="SpriteSheet\Gremlins\Doto\Actions\pat.png">
+-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+-    </Content>
+-    <Content Include="SpriteSheet\Gremlins\Doto\Actions\runIdle.png">
+-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+-    </Content>
+-    <Content Include="SpriteSheet\Gremlins\Doto\Actions\sleep.png">
+-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+-    </Content>
+-    <Content Include="SpriteSheet\Gremlins\Doto\Actions\tpose.png">
+-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+-    </Content>
+-    <Content Include="SpriteSheet\Gremlins\Doto\config.txt">
+-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+-    </Content>
+-    <Content Include="SpriteSheet\Gremlins\Doto\Emotes\emote1.png">
+-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+-    </Content>
+-    <Content Include="SpriteSheet\Gremlins\Doto\Emotes\emote2.png">
+-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+-    </Content>
+-    <Content Include="SpriteSheet\Gremlins\Doto\Emotes\emote3.png">
+-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+-    </Content>
+-    <Content Include="SpriteSheet\Gremlins\Doto\Emotes\emote4.png">
+-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+-    </Content>
+-    <Content Include="SpriteSheet\Gremlins\Doto\Run\downLeft.png">
+-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+-    </Content>
+-    <Content Include="SpriteSheet\Gremlins\Doto\Run\downRight.png">
+-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+-    </Content>
+-    <Content Include="SpriteSheet\Gremlins\Doto\Run\runDown.png">
+-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+-    </Content>
+-    <Content Include="SpriteSheet\Gremlins\Doto\Run\runLeft.png">
+-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+-    </Content>
+-    <Content Include="SpriteSheet\Gremlins\Doto\Run\runRight.png">
+-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+-    </Content>
+-    <Content Include="SpriteSheet\Gremlins\Doto\Run\runUp.png">
+-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+-    </Content>
+-    <Content Include="SpriteSheet\Gremlins\Doto\Run\upLeft.png">
+-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+-    </Content>
+-    <Content Include="SpriteSheet\Gremlins\Doto\Run\upRight.png">
+-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+-    </Content>
+-    <Content Include="SpriteSheet\Gremlins\Doto\Walk\walkDown.png">
+-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+-    </Content>
+-    <Content Include="SpriteSheet\Gremlins\Doto\Walk\walkLeft.png">
+-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+-    </Content>
+-    <Content Include="SpriteSheet\Gremlins\Doto\Walk\walkRight.png">
+-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+-    </Content>
+-    <Content Include="SpriteSheet\Gremlins\Doto\Walk\walkUp.png">
+-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+-    </Content>
+-    <Content Include="SpriteSheet\Misc\food1.png">
+-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+-    </Content>
+-    <Content Include="SpriteSheet\Misc\poof.png">
+-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+-    </Content>
+     <Content Include="SpriteSheet\System\ico.ico">
+-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+-    </Content>
+-    <Content Include="SpriteSheet\System\mascot.png">
+-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+-    </Content>
+-    <Content Include="SpriteSheet\System\github.png">
+-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+-    </Content>
+-    <Content Include="SpriteSheet\System\youtube.png">
+-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+-    </Content>
+-    <Content Include="SpriteSheet\System\kofi.png">
+       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+     </Content>
+   </ItemGroup>
+--- a/Desktop_Gremlin/Frames/FrameCounts.cs
++++ b/Desktop_Gremlin/Frames/FrameCounts.cs
+@@ -113,71 +113,6 @@
+             }
+         }
+     }
+-    public void LoadConfigCompanion(string character)
+-    {
+-        string path = System.IO.Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "SpriteSheet","Companions" ,character, "config.txt");
+-
+-        if (!File.Exists(path))
+-        {
+-            MainWindow.ErrorClose("Cannot find the SpriteSheet config.txt", "Missing config.txt", true);
+-            return;
+-        }
+-
+-        foreach (var line in File.ReadAllLines(path))
+-        {
+-            if (string.IsNullOrWhiteSpace(line) || !line.Contains("="))
+-                continue;
+-
+-            var parts = line.Split('=');
+-
+-            if (parts.Length != 2)
+-                continue;
+-
+-            string key = parts[0].Trim();
+-            string value = parts[1].Trim();
+-
+-            if (!int.TryParse(value, out int intValue))
+-            {
+-                continue;
+-            }
+-
+-            switch (key.ToUpper())
+-            {
+-                case "INTRO": Intro = intValue; break;
+-                case "IDLE": Idle = intValue; break;
+-                case "IDLE2": Idle2 = intValue; break;
+-                case "RUNUP": Up = intValue; break;
+-                case "RUNDOWN": Down = intValue; break;
+-                case "RUNLEFT": Left = intValue; break;
+-                case "RUNRIGHT": Right = intValue; break;
+-                case "UPLEFT": UpLeft = intValue; break;
+-                case "UPRIGHT": UpRight = intValue; break;
+-                case "DOWNLEFT": DownLeft = intValue; break;
+-                case "DOWNRIGHT": DownRight = intValue; break;
+-                case "OUTRO": Outro = intValue; break;
+-                case "GRAB": Grab = intValue; break;
+-                case "RUNIDLE": WalkIdle = intValue; break;
+-                case "CLICK": Click = intValue; break;
+-                case "HOVER": Hover = intValue; break;
+-                case "SLEEP": Sleep = intValue; break;
+-                case "FIREL": LeftFire = intValue; break;
+-                case "FIRER": RightFire = intValue; break;
+-                case "RELOAD": Reload = intValue; break;
+-                case "PAT": Pat = intValue; break;
+-                case "WALKLEFT": WalkLeft = intValue; break;
+-                case "WALKRIGHT": WalkRight = intValue; break;
+-                case "WALKUP": WalkUp = intValue; break;
+-                case "WALKDOWN": WalkDown = intValue; break;
+-                case "EMOTE1": Emote1 = intValue; break;
+-                case "EMOTE2": Emote2 = intValue; break;
+-                case "EMOTE3": Emote3 = intValue; break;
+-                case "EMOTE4": Emote4 = intValue; break;
+-                case "JUMPSCARE": JumpScare = intValue; break;
+-                case "WIDTH": QuirkSettings.CompanionWidth = intValue; break;
+-                case "HEIGHT": QuirkSettings.CompanionHeight = intValue; break;
+-            }
+-        }
+-    }
+     public static bool TryParseDoubleInvariant(string input, out double result)
+     {
+         if (Settings.LanguageDiff)
+--- a/Desktop_Gremlin/GlobalVar/SpriteVariables.cs
++++ b/Desktop_Gremlin/GlobalVar/SpriteVariables.cs
+@@ -3,6 +3,12 @@
+ 
+ public static class Settings
+ {
++    public static bool ClickSoundsEnabled { get; set; } = true;
++    public static bool ActionSoundsEnabled { get; set; } = false;
++    public static bool TtsEnabled { get; set; } = false;
++    public static string TtsPython { get; set; } = "";
++    public static string TtsScript { get; set; } = "";
++    public static int TtsIdle { get; set; } = 600;
+     public static int SpriteColumn { get; set; } = 0;
+     public static int FrameRate { get; set; } = 0;
+     public static int FrameWidth { get; set; } = 0;
+@@ -22,7 +28,6 @@
+     public static int SpawnDistance { get; set; } = 0;
+     public static double FollowRadius { get; set; } = 0;
+     public static double SpriteSize { get; set; } = 1.0;
+-    public static double CompanionScale { get; set; } = 0;
+     public static double VolumeLevel { get; set; } = 1.0;
+     public static double SvGravity { get; set; } = 10.0;
+     public static string StartingChar { get; set; } = "";
+@@ -54,11 +59,6 @@
+     public static int MaxItemAcceleration { get; set; } = 0;
+     public static double ItemAcceleration { get; set; } = 1.0;
+     public static double CurrentItemAcceleration { get; set; } = 1.0;
+-    public static string CompanionChar { get; set; } = "";
+-    public static double CompanionScale { get; set; } = 0;
+-    public static int CompanionHeight { get; set; } = 0;    
+-    public static int CompanionWidth { get; set; } = 0;   
+-    public static int CompanionFollow { get; set; } = 0;
+ }
+ public static class MouseSettings
+ {
+--- a/Desktop_Gremlin/MainWindow.xaml
++++ b/Desktop_Gremlin/MainWindow.xaml
+@@ -11,7 +11,7 @@
+          Background="Transparent"
+          Topmost="True"
+          ResizeMode="NoResize" BorderThickness="0" BorderBrush="Black" ShowInTaskbar="True">
+-    <Grid  MouseRightButtonDown="SpriteImage_RightClick">
++    <Grid  MouseRightButtonDown="SpriteImage_ChatRightClick">
+         <Image Name="SpriteImage" Width="300" Height="300" HorizontalAlignment="Left" VerticalAlignment="Top" MouseLeftButtonDown="Canvas_MouseLeftButtonDown" MouseEnter="SpriteImage_MouseEnter" MouseLeave="SpriteImage_MouseLeave">
+             <Image.RenderTransform>
+                 <ScaleTransform x:Name="SpriteFlipTransform"
+--- a/Desktop_Gremlin/MainWindow.xaml.cs
++++ b/Desktop_Gremlin/MainWindow.xaml.cs
+@@ -1,5 +1,4 @@
+-﻿using DesktopGremlin.Quirks.Companion;
+-using System;
++﻿using System;
+ using System.Runtime.InteropServices;
+ using System.Windows;
+ using System.Windows.Input;
+@@ -35,7 +34,6 @@
+         private HotspotController _hotspotController;
+         private KeyboardController _keyboardController;
+         private FoodFollower _foodFollower;
+-        private Companion _companionInstance;
+         private AppConfig _config;
+ 
+         private Target _currentFood;
+@@ -47,10 +45,25 @@
+             public int Y;
+         }
+ 
++        internal void ShowPetMenu() { _config.ShowMenu(); }
++        private ChatWindow _chatWindow;
++        private void SpriteImage_ChatRightClick(object sender, MouseButtonEventArgs e)
++        {
++            e.Handled = true;
++            if (_chatWindow == null || !_chatWindow.IsLoaded)
++            {
++                _chatWindow = new ChatWindow();
++                _chatWindow.Owner = this;
++            }
++            _chatWindow.PositionNear(this);
++            _chatWindow.Show();
++            _chatWindow.Activate();
++        }
+         public MainWindow()
+         {
+             InitializeComponent();
+             InitializeConfig();
++            try { TtsLauncher.EnsureRunning(); } catch { }
+             MediaManager.PlaySound("intro.wav", Settings.StartingChar);
+         }
+ 
+@@ -139,7 +152,7 @@
+             _timerController.ResetIdleTimer();
+             _gremlinState.UnlockState();
+             _gremlinState.SetState("Grab");
+-            MediaManager.PlaySound("grab.wav", Settings.StartingChar);
++            MediaManager.PlayClick("grab.wav");
+             DragMove();
+             _gremlinState.SetState("Idle");
+             MouseSettings.FollowCursor = !MouseSettings.FollowCursor;
+@@ -156,6 +169,112 @@
+         }
+ 
+         private void TopHotspot_Click(object sender, MouseButtonEventArgs e)
++        {
++            if (_gremlinState.GetState("FollowItem"))
++            {
++                return;
++            }
++            _gremlinState.UnlockState();
++            _gremlinState.SetState("FollowItem");
++            _gremlinState.LockState();
++
++            double screenWidth = SystemParameters.WorkArea.Width;
++            double screenHeight = SystemParameters.WorkArea.Height;
++
++            double randomLeft = _rng.NextDouble() * (screenWidth - Settings.FrameWidth) + SystemParameters.WorkArea.Left;
++            double randomTop = _rng.NextDouble() * (screenHeight - Settings.FrameHeight) + SystemParameters.WorkArea.Top;
++            _currentFood = new Target
++            {
++                Left = randomLeft,
++                Top = randomTop
++            };
++            _currentFood.Show();
++            StartFollowingFood(true);
++        }
++
++        private void LeftHotspot_Click(object sender, MouseButtonEventArgs e)
++        {
++            _currentFrames.Emote1 = 0;
++            EmoteHelper("Emote1", "emote1.wav", true);
++        }
++
++        private void LeftDownHotspot_Click(object sender, MouseButtonEventArgs e)
++        {
++            _currentFrames.Emote2 = 0;
++            EmoteHelper("Emote2", "emote2.wav", true);
++        }
++
++        private void RightHotspot_Click(object sender, MouseButtonEventArgs e)
++        {
++            _currentFrames.Emote3 = 0;
++            EmoteHelper("Emote3", "emote3.wav", true);
++        }
++
++        private void RightDownHotspot_Click(object sender, MouseButtonEventArgs e)
++        {
++            _currentFrames.Emote4 = 0;
++            EmoteHelper("Emote4", "emote4.wav", true);
++        }
++
++        private void StartFollowingFood(bool click = false)
++        {
++            if (click) MediaManager.PlayClick("food.wav");
++            else MediaManager.PlaySound("food.wav", Settings.StartingChar);
++            _foodFollower.StartFollowing(_currentFood, QuirkSettings.CurrentItemAcceleration);
++        }
++
++        private void EmoteHelper(string emote, string mp3, bool click = false)
++        {
++            _timerController.ResetIdleTimer();
++            _gremlinState.UnlockState();
++            _gremlinState.SetState(emote);
++            if (click) MediaManager.PlayClick(mp3);
++            else MediaManager.PlaySound(mp3, Settings.StartingChar);
++            _gremlinState.LockState();
++        }
++        public void HotSpot()
++        {
++            _hotspotController.ToggleHotspots();
++        }
++        public void ShowHotSpot()
++        {
++            _hotspotController.ShowHotspots();
++        }
++        public void ToggleGravity()
++        {
++            _timerController.ToggleGravity();
++        }
++        public void TriggerClickAnimation()
++        {
++            _timerController.ResetIdleTimer();
++            _currentFrames.Click = 0;
++            _currentFrames.Idle = 0;
++            _gremlinState.UnlockState();
++            _gremlinState.SetState("Click");
++            MediaManager.PlaySound("mambo.wav", Settings.StartingChar);
++            _gremlinState.LockState();
++        }
++
++        public void ToggleCursorFollow()
++        {
++            _keyboardController?.StopAllMovement();
++            _movementController.StopRandomMove();
++
++            MouseSettings.FollowCursor = !MouseSettings.FollowCursor;
++            if (MouseSettings.FollowCursor)
++            {
++                _gremlinState.UnlockState();
++                _gremlinState.SetState("Walking");
++                _gremlinState.LockState();
++                MediaManager.PlaySound("run.wav", Settings.StartingChar);
++            }
++            else
++            {
++                _gremlinState.UnlockState();
++                _gremlinState.SetState("Idle");
++            }
++        }
++        public void TriggerFood()
+         {
+             if (_gremlinState.GetState("FollowItem"))
+             {
+@@ -179,110 +298,6 @@
+             StartFollowingFood();
+         }
+ 
+-        private void LeftHotspot_Click(object sender, MouseButtonEventArgs e)
+-        {
+-            _currentFrames.Emote1 = 0;
+-            EmoteHelper("Emote1", "emote1.wav");
+-        }
+-
+-        private void LeftDownHotspot_Click(object sender, MouseButtonEventArgs e)
+-        {
+-            _currentFrames.Emote2 = 0;
+-            EmoteHelper("Emote2", "emote2.wav");
+-        }
+-
+-        private void RightHotspot_Click(object sender, MouseButtonEventArgs e)
+-        {
+-            _currentFrames.Emote3 = 0;
+-            EmoteHelper("Emote3", "emote3.wav");
+-        }
+-
+-        private void RightDownHotspot_Click(object sender, MouseButtonEventArgs e)
+-        {
+-            _currentFrames.Emote4 = 0;
+-            EmoteHelper("Emote4", "emote4.wav");
+-        }
+-
+-        private void StartFollowingFood()
+-        {
+-            MediaManager.PlaySound("food.wav", Settings.StartingChar);
+-            _foodFollower.StartFollowing(_currentFood, QuirkSettings.CurrentItemAcceleration);
+-        }
+-
+-        private void EmoteHelper(string emote, string mp3)
+-        {
+-            _timerController.ResetIdleTimer();
+-            _gremlinState.UnlockState();
+-            _gremlinState.SetState(emote);
+-            MediaManager.PlaySound(mp3, Settings.StartingChar);
+-            _gremlinState.LockState();
+-        }
+-        public void HotSpot()
+-        {
+-            _hotspotController.ToggleHotspots();
+-        }
+-        public void ShowHotSpot()
+-        {
+-            _hotspotController.ShowHotspots();
+-        }
+-        public void ToggleGravity()
+-        {
+-            _timerController.ToggleGravity();
+-        }
+-        public void TriggerClickAnimation()
+-        {
+-            _timerController.ResetIdleTimer();
+-            _currentFrames.Click = 0;
+-            _currentFrames.Idle = 0;
+-            _gremlinState.UnlockState();
+-            _gremlinState.SetState("Click");
+-            MediaManager.PlaySound("mambo.wav", Settings.StartingChar);
+-            _gremlinState.LockState();
+-        }
+-
+-        public void ToggleCursorFollow()
+-        {
+-            _keyboardController?.StopAllMovement();
+-            _movementController.StopRandomMove();
+-
+-            MouseSettings.FollowCursor = !MouseSettings.FollowCursor;
+-            if (MouseSettings.FollowCursor)
+-            {
+-                _gremlinState.UnlockState();
+-                _gremlinState.SetState("Walking");
+-                _gremlinState.LockState();
+-                MediaManager.PlaySound("run.wav", Settings.StartingChar);
+-            }
+-            else
+-            {
+-                _gremlinState.UnlockState();
+-                _gremlinState.SetState("Idle");
+-            }
+-        }
+-        public void TriggerFood()
+-        {
+-            if (_gremlinState.GetState("FollowItem"))
+-            {
+-                return;
+-            }
+-            _gremlinState.UnlockState();
+-            _gremlinState.SetState("FollowItem");
+-            _gremlinState.LockState();
+-
+-            double screenWidth = SystemParameters.WorkArea.Width;
+-            double screenHeight = SystemParameters.WorkArea.Height;
+-
+-            double randomLeft = _rng.NextDouble() * (screenWidth - Settings.FrameWidth) + SystemParameters.WorkArea.Left;
+-            double randomTop = _rng.NextDouble() * (screenHeight - Settings.FrameHeight) + SystemParameters.WorkArea.Top;
+-            _currentFood = new Target
+-            {
+-                Left = randomLeft,
+-                Top = randomTop
+-            };
+-            _currentFood.Show();
+-            StartFollowingFood();
+-        }
+-
+         public void TriggerLeftEmote()
+         {
+             _currentFrames.Emote1 = 0;
+@@ -329,18 +344,6 @@
+                 _gremlinState.LockState();
+             }
+         }
+-        public void ToggleCompanion()
+-        {
+-            if (_companionInstance != null && _companionInstance.IsVisible && QuirkSettings.CompanionChar != null)
+-            {
+-                _companionInstance.Close();
+-                return;
+-            }
+-            _companionInstance = new Companion();
+-            _companionInstance.SetMainGremlin(this);
+-            _companionInstance.Closed += (s, args) => _companionInstance = null;
+-            _companionInstance.Show();
+-        }
+         public void TriggerRandomMove()
+         {
+             _movementController.RandomMove();
+--- a/Desktop_Gremlin/MainWindowController/KeyboardController.cs
++++ b/Desktop_Gremlin/MainWindowController/KeyboardController.cs
+@@ -1,5 +1,4 @@
+ ﻿using DesktopGremlin;
+-using DesktopGremlin.Quirks.Companion;
+ using System;
+ using System.Windows;
+ using System.Windows.Input;
+@@ -89,10 +88,6 @@
+                 case Key.D4:
+                 case Key.NumPad4:
+                     _gremlin.TriggerRightDownEmote();
+-                    break;
+-                case Key.D5:
+-                case Key.NumPad5:
+-                    _gremlin.ToggleCompanion();
+                     break;
+                 case Key.R:
+                     _gremlin.HotSpot();
+@@ -310,7 +305,6 @@
+                 2 - Emote 3 
+                 3 - Emote 2 
+                 4 - Emote 4 
+-                4 - Un/Summon Companion
+             HELP:
+                 F1 - Show this help
+                 X - Close Program
+--- a/Desktop_Gremlin/Quirks/MediaManager.cs
++++ b/Desktop_Gremlin/Quirks/MediaManager.cs
+@@ -7,10 +7,41 @@
+ public static class MediaManager
+ {
+     private static Dictionary<string, DateTime> LastPlayed = new Dictionary<string, DateTime>();
+-    private static List<MediaPlayer> ActivePlayers = new List<MediaPlayer>();
+-    private static MediaPlayer mp = new MediaPlayer();
++    // UI thread starts effects and reserves speech. Only the queue releases a reservation.
++    private static int speechPending;
++    private static MediaPlayer effect;
++    internal static void BeginSpeech()
++    {
++        if (System.Threading.Interlocked.Increment(ref speechPending) != 1) return;
++        try
++        {
++            if (effect != null) effect.Close();
++            if (Settings.ActionSoundsEnabled && !Settings.UseWPF)
++                using (var player = new SoundPlayer()) player.Stop();
++        }
++        catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex); }
++    }
++    internal static void EndSpeech()
++    {
++        System.Threading.Interlocked.Decrement(ref speechPending);
++    }
++    internal static bool PlayClick(string fileName)
++    {
++        if (!Settings.ClickSoundsEnabled || System.Threading.Volatile.Read(ref speechPending) != 0) return false;
++        string dir = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Sounds", Settings.StartingChar);
++        foreach (string file in new[] {fileName, "pat.wav", "grab.wav", "emote2.wav", "mambo.wav"})
++        {
++            var path = Path.Combine(dir,file);
++            if (!File.Exists(path)) continue;
++            PlayWpf(path);
++            return true;
++        }
++        return false;
++    }
+     public static void PlaySound(string fileName, string startChar, double delaySeconds = 0, double volume = 1.0)
+     {
++        if (!Settings.ActionSoundsEnabled || System.Threading.Volatile.Read(ref speechPending) != 0) return;
++
+         string path = Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"Sounds", startChar, fileName);
+ 
+         if (!File.Exists(path))
+@@ -33,19 +64,11 @@
+     }
+     private static void PlayWpf(string path)
+     {
+-        //MediaPlayer mp = new MediaPlayer(); //Instancing for when I want to bombared the user with random noice
+-        mp.Open(new Uri(path));
+-        mp.Volume = Settings.VolumeLevel;
+-
+-        mp.MediaEnded += (s, e) =>
+-        {
+-            mp.Stop();
+-            mp.Close();
+-            ActivePlayers.Remove(mp);
+-        };
+-
+-        ActivePlayers.Add(mp);
+-        mp.Play();
++        if (effect == null) effect = new MediaPlayer();
++        effect.Close();
++        effect.Open(new Uri(path));
++        effect.Volume = Settings.VolumeLevel;
++        effect.Play();
+     }
+     private static void PlaySoundPlayer(string path)
+     {

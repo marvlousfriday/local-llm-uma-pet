@@ -24,3 +24,13 @@ obj/
 .vs/
 .vscode/
 .idea/
+
+model-settings.json
+config.txt
+*.switch.tmp
+*.pth
+*.safetensors
+*.gguf
+menu-language.txt
+
+src43/

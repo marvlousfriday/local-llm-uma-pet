@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""
+r"""
 本地 TTS 服务 —— 把 UmaChat 的 VITS 模型包成一个 HTTP 接口，给桌宠调用。
 
     POST /tts    {"text": "こんにちは", "speed": 1.0}
@@ -36,17 +36,29 @@ if sys.stdout is None or sys.stderr is None:
     except Exception:
         pass
 
+import importlib.util
+
 SRC_ROOT = os.path.join(BASE, "src")
-_subs = [d for d in os.listdir(SRC_ROOT) if os.path.isdir(os.path.join(SRC_ROOT, d))]
-SRC = os.path.join(SRC_ROOT, _subs[0])
+SRC = os.path.join(SRC_ROOT, "UmaChat_WebApi")
+if not os.path.isfile(os.path.join(SRC, "models.py")):
+    candidates = [SRC_ROOT]
+    if os.path.isdir(SRC_ROOT):
+        candidates.extend(os.path.join(SRC_ROOT, d) for d in sorted(os.listdir(SRC_ROOT)))
+    SRC = next((d for d in candidates if os.path.isfile(os.path.join(d, "models.py"))
+                and os.path.isfile(os.path.join(d, "text", "japanese.py"))), None)
+    if not SRC:
+        raise SystemExit("Clone UmaChat_WebApi into tts/src/UmaChat_WebApi first.")
 sys.path.insert(0, SRC)
 
 import numpy as np
 import torch
 
 from models import SynthesizerTrn
-from text import text_to_sequence
-from text.japanese import japanese_to_romaji_with_accent
+# Load just the Japanese frontend. Importing text also loads all other languages.
+_spec = importlib.util.spec_from_file_location("uma_japanese", os.path.join(SRC, "text", "japanese.py"))
+_jp = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(_jp)
+japanese_to_romaji_with_accent = _jp.japanese_to_romaji_with_accent
 import commons
 import utils
 
@@ -66,6 +78,10 @@ def pid_alive(pid):
     try:
         import ctypes
         k32 = ctypes.WinDLL("kernel32")
+        k32.OpenProcess.argtypes = [ctypes.c_ulong, ctypes.c_int, ctypes.c_ulong]
+        k32.OpenProcess.restype = ctypes.c_void_p
+        k32.GetExitCodeProcess.argtypes = [ctypes.c_void_p, ctypes.POINTER(ctypes.c_ulong)]
+        k32.CloseHandle.argtypes = [ctypes.c_void_p]
         h = k32.OpenProcess(0x1000, False, pid)      # PROCESS_QUERY_LIMITED_INFORMATION
         if not h:
             return False
@@ -96,7 +112,7 @@ def load_model(char):
     net.eval()
 
     ckpt = torch.load(os.path.join(_MODEL_DIR, "G_latest.pth"),
-                      map_location=DEVICE, weights_only=False)
+                      map_location=DEVICE, weights_only=True)
     state = ckpt.get("model", ckpt) if isinstance(ckpt, dict) else ckpt
     net.load_state_dict(state)
 
@@ -164,7 +180,9 @@ def synth_wav_bytes(text, speed=1.0):
     romaji = japanese_to_romaji_with_accent(text)
     romaji = romaji.replace("ts", "ʦ").replace("u", "ɯ").replace("...", "…")
 
-    seq = text_to_sequence(romaji, _HPS.symbols, [])
+    # Equivalent to upstream text_to_sequence with an empty cleaner list.
+    ids = {symbol: i for i, symbol in enumerate(_HPS.symbols)}
+    seq = [ids[ch] for ch in romaji if ch in ids]
     if _HPS.data.add_blank:
         seq = commons.intersperse(seq, 0)
 
