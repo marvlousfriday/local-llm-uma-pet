@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Text;
@@ -12,6 +12,7 @@ using System.Globalization;
 using System.Media;
 using System.Net;
 using System.Threading;
+using System.Threading.Tasks;
 using System.Text.RegularExpressions;
 
 namespace DesktopGremlin
@@ -29,17 +30,7 @@ namespace DesktopGremlin
         private static readonly Brush UserBg = new SolidColorBrush(Color.FromRgb(0xFF, 0xDC, 0xEA));
         private static readonly Brush UserText = new SolidColorBrush(Color.FromRgb(0x5A, 0x2C, 0x40));
 
-        private const string DefaultPersona =
-            "你是特雷萨学园的马娘「名将怒涛」（メイショウドトウ），正趴在训练员的桌面上陪他。\n" +
-            "性格：内向、谦虚、容易紧张，缺乏自信但非常努力；被夸奖会慌乱地否认，说话常带「あの…」「えっと…」这类迟疑。\n" +
-            "语气：温柔、礼貌，偶尔小声抱怨，但绝不说重话。\n" +
-            "格式要求（必须遵守）：\n" +
-            "每次回复严格两行，不要空行。\n" +
-            "第一行以 [中] 开头，写中文回答，不超过 30 字。\n" +
-            "第二行以 [日] 开头，写这句中文对应的日语口语说法，像动画台词，不超过 30 字。\n" +
-            "不要自称 AI、不要提模型、不要用列表、标题或 emoji。";
-
-        private static string _persona = DefaultPersona;
+        private static string _persona = "";
 
         /// <summary>
         /// 按当前角色读取 persona_<角色名>.txt，找不到才回退 persona.txt。
@@ -51,6 +42,8 @@ namespace DesktopGremlin
             {
                 string dir = AppDomain.CurrentDomain.BaseDirectory;
                 string ch = Settings.StartingChar;
+                _persona = "你是特雷森学园的" + CharacterMenu.DisplayName(ch) +
+                    "。第一行以[中]开头用中文回答，第二行以[日]开头完整翻译成日语。";
                 string path = Path.Combine(dir, "persona_" + ch + ".txt");
                 if (string.IsNullOrEmpty(ch) || !File.Exists(path))
                     path = Path.Combine(dir, "persona.txt");
@@ -79,8 +72,7 @@ namespace DesktopGremlin
         private double _lastOwnerLeft = double.NaN;
         private double _lastOwnerTop = double.NaN;
 
-        private SoundPlayer _player;
-        private MemoryStream _playerStream;
+        private Task _speechTail = Task.CompletedTask;
         private const string TtsUrl = "http://127.0.0.1:9880";
         private const double TtsSpeed = 1.0;
 
@@ -88,14 +80,37 @@ namespace DesktopGremlin
         {
             InitializeComponent();
             LoadAvatar();
+            UpdateLanguage();
+            PetMenu.LanguageChanged += UpdateLanguage;
+            Closed += delegate { PetMenu.LanguageChanged -= UpdateLanguage; };
             LoadPersona();
             Loaded += delegate { Input.Focus(); };
+        }
+
+        private void UpdateLanguage()
+        {
+            SetCharName(Settings.StartingChar);
+            Width = PetMenu.English ? 410 : 340;
+            NameText.TextTrimming = TextTrimming.CharacterEllipsis;
+            NameText.ToolTip = NameText.Text;
+            OnlineLabel.Text = PetMenu.T("在线","Online");
+            MenuEntry.Content = PetMenu.T("菜单","Menu");
+            MenuEntry.ToolTip = PetMenu.T("模型、角色和桌宠设置","Models, characters and settings");
+            Placeholder.Text = PetMenu.T("说点什么…","Say something…");
+            SendLabel.Text = PetMenu.T("发送","Send");
+            ExpandButton.ToolTip = PetMenu.T("展开/折叠历史对话","Toggle chat history");
         }
 
         private void SetCharName(string folder)
         {
             if (NameText == null) return;
-            NameText.Text = string.IsNullOrEmpty(folder) ? "马娘" : folder;
+            NameText.Text = CharacterMenu.Name(folder);
+        }
+
+        private void PetMenu_Click(object sender, RoutedEventArgs e)
+        {
+            e.Handled = true;
+            (Owner as MainWindow)?.ShowPetMenu();
         }
 
         /// <summary>
@@ -253,7 +268,6 @@ namespace DesktopGremlin
         private void HideChat()
         {
             if (_followTimer != null) _followTimer.Stop();
-            StopSpeaking();
             Hide();
         }
 
@@ -449,8 +463,11 @@ namespace DesktopGremlin
             RefreshVisibility();
 
             var msgs = new List<Dictionary<string, object>>();
+            string terms = CharacterGlossary.Lookup(Settings.StartingChar, q, _history.Count >= 2 ?
+                    _history[_history.Count - 2]["content"].ToString() + "\n" +
+                    _history[_history.Count - 1]["content"].ToString() : "");
             msgs.Add(MakeMsg("system",
-                _persona + "\n（今天是 " + DateTime.Now.ToString("yyyy-MM-dd dddd") + "）"));
+                _persona + "\n（今天是 " + DateTime.Now.ToString("yyyy-MM-dd dddd") + "）" + terms));
 
             int start = Math.Max(0, _history.Count - OllamaClient.HistoryRounds * 2);
             for (int i = start; i < _history.Count; i++) msgs.Add(_history[i]);
@@ -503,21 +520,47 @@ namespace DesktopGremlin
 
         /// <summary>
         /// 把日语文本发给本地 TTS 服务，拿回 wav 播放。
-        /// 服务没起就静默跳过，不影响对话。
+        /// 由 UI 线程依次排队，在后台完整播放每段，再处理下一段。
         /// </summary>
         private void Speak(string japanese)
         {
             if (!Settings.TtsEnabled) return;
-            string clean = (japanese ?? "").Trim();
+            string clean = StripForSpeech(japanese);
             if (clean.Length == 0) return;
 
-            string payload = "{\"text\":" + JsonEscape(clean) +
-                             ",\"speed\":" + TtsSpeed.ToString("0.##", CultureInfo.InvariantCulture) + "}";
-
-            ThreadPool.QueueUserWorkItem(delegate
+            MediaManager.BeginSpeech();
+            _speechTail = _speechTail.ContinueWith(previous =>
             {
                 try
                 {
+                    foreach (var part in SpeechParts(clean)) SynthesizeAndPlay(part);
+                }
+                finally { MediaManager.EndSpeech(); }
+            }, TaskScheduler.Default);
+        }
+
+        private static IEnumerable<string> SpeechParts(string text)
+        {
+            while (text.Length > 80)
+            {
+                int end = text.LastIndexOfAny(new[] { '。', '？', '！', '?', '!' }, 79, 80);
+                if (end < 0) end = text.LastIndexOfAny(new[] { '、', '，', ',', ' ' }, 79, 80);
+                int count = end < 0 ? 80 : end + 1;
+                if (char.IsHighSurrogate(text[count - 1])) count--;
+                yield return text.Substring(0, count);
+                text = text.Substring(count).TrimStart();
+            }
+            if (text.Length > 0) yield return text;
+        }
+
+        private static void SynthesizeAndPlay(string clean)
+        {
+            string payload = "{\"text\":" + JsonEscape(clean) +
+                             ",\"speed\":" + TtsSpeed.ToString("0.##", CultureInfo.InvariantCulture) + "}";
+
+                try
+                {
+                    if (!TtsLauncher.MatchesCharacter()) return;
                     byte[] body = Encoding.UTF8.GetBytes(payload);
                     var req = (HttpWebRequest)WebRequest.Create(TtsUrl + "/tts");
                     req.Method = "POST";
@@ -535,33 +578,15 @@ namespace DesktopGremlin
                         wav = ms.ToArray();
                     }
 
-                    Dispatcher.BeginInvoke(new Action(delegate { PlayWav(wav); }));
+                    using (var stream = new MemoryStream(wav, false))
+                    using (var player = new SoundPlayer(stream))
+                        player.PlaySync();
                 }
-                catch
+                catch (Exception ex)
                 {
-                    // TTS 服务未启动时静默跳过
+                    try { File.AppendAllText(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "speech-errors.log"),
+                        DateTime.Now.ToString("s") + " " + ex.Message + Environment.NewLine); } catch { }
                 }
-            });
-        }
-
-        private void PlayWav(byte[] wav)
-        {
-            try
-            {
-                if (_player != null)
-                {
-                    try { _player.Stop(); } catch { }
-                    _player.Dispose();
-                    _player = null;
-                }
-
-                _playerStream = new MemoryStream(wav);
-                _player = new SoundPlayer(_playerStream);
-                _player.Play();      // 异步播放
-            }
-            catch
-            {
-            }
         }
 
         /// <summary>
@@ -573,14 +598,17 @@ namespace DesktopGremlin
             display = (full ?? "").Trim();
             japanese = null;
 
-            Match jp = Regex.Match(full ?? "", @"\[日\]\s*([^\r\n]+)");
-            if (jp.Success) japanese = jp.Groups[1].Value.Trim();
-
-            Match zh = Regex.Match(full ?? "", @"\[中\]\s*([^\r\n]+)");
-            if (zh.Success) display = zh.Groups[1].Value.Trim();
-            else if (jp.Success) display = Regex.Replace(full, @"\[[中日本]\]", "").Trim();
-
-            if (display.Length == 0) display = (full ?? "").Trim();
+            var zh = new List<string>();
+            var jp = new List<string>();
+            foreach (Match part in Regex.Matches(display,
+                @"(?:\[|【)(中|日)(?:\]|】)(.*?)(?=(?:\[|【)[中日](?:\]|】)|\z)", RegexOptions.Singleline))
+            {
+                string value = part.Groups[2].Value.Trim();
+                if (value.Length > 0) (part.Groups[1].Value == "日" ? jp : zh).Add(value);
+            }
+            if (jp.Count > 0) japanese = string.Join("\n", jp);
+            if (zh.Count > 0) display = string.Join("\n", zh);
+            else if (jp.Count > 0) display = Regex.Replace(display, @"(?:\[|【)日(?:\]|】)", "").Trim();
         }
 
         private static string JsonEscape(string s)
@@ -604,20 +632,6 @@ namespace DesktopGremlin
             }
             sb.Append('"');
             return sb.ToString();
-        }
-
-        private void StopSpeaking()
-        {
-            try
-            {
-                if (_player != null)
-                {
-                    _player.Stop();
-                    _player.Dispose();
-                    _player = null;
-                }
-            }
-            catch { }
         }
 
         /// <summary>去掉 markdown 标记和符号，避免念出「星号星号」</summary>

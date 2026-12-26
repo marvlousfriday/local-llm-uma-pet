@@ -1,4 +1,18 @@
-# local-llm-uma-pet
+# local-llm-uma-pet · Windows 多角色版
+
+[English menu & build guide](docs/Menu.en.md) · **[多角色版安装与使用](docs/05-多角色版.md)** · [术语表](pet/personas/赛马娘术语表-多角色.csv) · [人设](pet/personas)
+
+基于 [marvlousfriday/local-llm-uma-pet](https://github.com/marvlousfriday/local-llm-uma-pet) 扩展。支持中英文界面切换、通过聊天菜单和托盘切换角色、左键音效自动避让聊天语音、独立人设、按说话者筛选称呼、Ollama 模型切换和日语排队朗读。默认聊天模型为 qwen3:8b，可换成本地已有模型。人物图像和语音权重另备。
+
+[日语聊天音色清单](docs/06-聊天音色.md)
+
+## v4.3 更新
+
+基于 [Desktop_Gremlin v4.3](https://github.com/Kritzkingvoid/Desktop_Gremlin/releases/tag/v4.3)，支持 9 位主角色。角色资源和语音权重需自行准备。按第 05 篇构建，旧版 v4.0 手工补丁不适用于新版目录结构。
+
+## 原版说明与旧配置示例
+
+下文保留原项目背景与配置示例。新版 WPF 安装、默认模型、角色和音色配置请以第 05 篇为准，已运行 prepare.ps1 时无需再手动套用旧补丁。
 
 > 本地大模型驱动的赛马娘桌面宠物 — 全部离线运行，不联网、不调云端 API、零 token 成本。
 >
@@ -50,46 +64,11 @@ flowchart LR
 - Windows 10/11 + 一张 ≥8GB 显存的 N 卡（无卡也能跑，速度掉到个位数 tok/s）
 - Python 3.11、.NET Framework 4.8
 
-### 1. 装大脑（约 6.6GB 下载）
+### Windows 多角色版安装
 
-```bat
-cd llm
-install.bat
-```
-
-自动装 Ollama、写显存优化环境变量、拉 `qwen3.5:9b`、生成 `qwen9b` 和 `qwen9b32k` 两个模型。
-
-验证：
-
-```bat
-ollama ps          :: 应显示 100% GPU
-check-params.bat   :: 四项参数一次看清
-```
-
-### 2. 装嘴
-
-```bash
-git clone https://github.com/kagari-bi/UmaChat_WebApi /tmp/umachat
-cp -r /tmp/umachat/src  tts/src
-# 模型：huggingface.co/gouhuo/Umamusume_Vits_models → tts/models/MeishoDoto/
-cd tts
-python -m venv venv
-venv/Scripts/pip install torch torchaudio numpy flask pyopenjtalk-plus
-start-tts.bat
-```
-
-`curl --noproxy "*" http://127.0.0.1:9880/health` 返回 `{"ok":true}` 即成功。
-
-### 3. 装身体
-
-```bash
-git clone --branch v4.0 https://github.com/Kritzkingvoid/Desktop_Gremlin pet/src40
-cp pet/csharp/*.cs pet/csharp/*.xaml  pet/src40/Desktop_Gremlin/
-```
-
-然后按 [`docs/03-桌宠集成.md`](docs/03-桌宠集成.md) 打三处补丁（右键入口、退出清理、配置项），双击 `build.bat` 编译。
-
-> 素材（PNG 精灵图）在 Desktop_Gremlin 的 **release zip** 里，GitHub 仓库只有 28 张样例。编译不需要它们，运行时需要。
+1. 安装并启动 Ollama。已有模型可用 `ollama list` 查看并在菜单选择。默认模型可用 `ollama pull qwen3:8b` 下载。
+2. 按[多角色版说明](docs/05-多角色版.md)编译 v4.3，合并发布包素材，复制九份人设和术语表。先用 `TTS_ENABLED = false` 测试文字聊天。
+3. 需要日语朗读时，按[语音部署指南](docs/02-语音合成.md#部署)配置 VITS，并从[音色清单](docs/06-聊天音色.md)选择对应的模型。
 
 ---
 
@@ -182,4 +161,4 @@ docs/               四份详细技术记录（04 = 添加新角色完整流程�
 VITS 推理与音色 [UmaChat_WebApi](https://github.com/kagari-bi/UmaChat_WebApi) by kagari-bi；
 模型 [Qwen3.5](https://github.com/QwenLM) by 阿里通义；角色素材版权归 Cygames。
 
-本仓库只包含自己写的胶水代码与文档。
+本分支保留原项目说明与署名，并增加多角色集成补丁、词表和测试。

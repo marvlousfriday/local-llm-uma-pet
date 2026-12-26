@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Diagnostics;
 using System.IO;
 using System.Net;
@@ -25,28 +25,29 @@ namespace DesktopGremlin
             catch { }
         }
 
-        /// <summary>
-        /// 桌宠角色目录名 -> VITS 模型目录名。
-        /// 新角色只要模型目录同名即可自动生效；Doto 是历史目录名，映射到 MeishoDoto。
-        /// 模型不存在时回退 MeishoDoto，避免服务起不来。
-        /// </summary>
-        private static string TtsModelName(string script)
+        internal static string ModelName(string label, string script)
         {
-            string ch = Settings.StartingChar;
-            if (string.IsNullOrEmpty(ch)) return "MeishoDoto";
-            string model = ch.Equals("Doto", StringComparison.OrdinalIgnoreCase)
-                ? "MeishoDoto" : ch;
-            string dir = Path.Combine(Path.GetDirectoryName(script) ?? "", "models", model);
-            if (!Directory.Exists(dir))
-            {
-                Log("找不到音色模型 " + dir + "，回退 MeishoDoto");
-                return "MeishoDoto";
-            }
-            return model;
+            if (string.IsNullOrEmpty(label)) return "";
+            if (!label.Equals("Doto",StringComparison.OrdinalIgnoreCase)) return label;
+            string root = Path.Combine(Path.GetDirectoryName(script ?? "") ?? "", "models");
+            return HasWeights(Path.Combine(root,"Doto")) ? "Doto" : "MeishoDoto";
+        }
+
+        private static bool HasWeights(string directory)
+        {
+            return File.Exists(Path.Combine(directory,"config.json")) &&
+                File.Exists(Path.Combine(directory,"G_latest.pth"));
+        }
+
+        internal static bool MatchesCharacter()
+        {
+            var expected = ModelName(Settings.StartingChar, Settings.TtsScript);
+            return expected.Length > 0 && Ping(1200,expected);
         }
 
         public static void EnsureRunning()
         {
+            if (!Settings.TtsEnabled) return;
             string py = Settings.TtsPython;
             string script = Settings.TtsScript;
             Log("EnsureRunning py=" + (py ?? "(null)") + " script=" + (script ?? "(null)"));
@@ -68,13 +69,19 @@ namespace DesktopGremlin
                     return;
                 }
 
+                string model = ModelName(Settings.StartingChar,script);
+                if (model.Length == 0 || !HasWeights(Path.Combine(Path.GetDirectoryName(script) ?? "", "models", model)))
+                {
+                    Log("未安装对应音色，使用文字聊天 " + model);
+                    return;
+                }
                 try
                 {
                     var psi = new ProcessStartInfo();
                     psi.FileName = py;
                     psi.Arguments = "\"" + script + "\" --port 9880 --idle " +
                                     (Settings.TtsIdle > 0 ? Settings.TtsIdle : 1800) +
-                                    " --char \"" + TtsModelName(script) + "\"" +
+                                    " --char \"" + model + "\"" +
                                     " --parent-pid " + Process.GetCurrentProcess().Id;
                     psi.WorkingDirectory = Path.GetDirectoryName(script);
                     psi.UseShellExecute = false;
@@ -91,7 +98,7 @@ namespace DesktopGremlin
         }
 
         /// <summary>探测服务是否已就绪</summary>
-        public static bool Ping(int timeoutMs = 1200)
+        public static bool Ping(int timeoutMs = 1200, string expected = null)
         {
             try
             {
@@ -101,7 +108,16 @@ namespace DesktopGremlin
                 req.ReadWriteTimeout = timeoutMs;
                 using (var resp = (HttpWebResponse)req.GetResponse())
                 {
-                    return resp.StatusCode == HttpStatusCode.OK;
+                    if (resp.StatusCode != HttpStatusCode.OK) return false;
+                    if (expected == null) return true;
+                    using (var reader = new StreamReader(resp.GetResponseStream()))
+                    {
+                        var health = new System.Web.Script.Serialization.JavaScriptSerializer()
+                            .Deserialize<System.Collections.Generic.Dictionary<string,object>>(reader.ReadToEnd());
+                        object model;
+                        return health.TryGetValue("model", out model) &&
+                            string.Equals(model as string, expected, StringComparison.OrdinalIgnoreCase);
+                    }
                 }
             }
             catch
